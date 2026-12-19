@@ -47,6 +47,10 @@ def order_keyboard(order_id: str) -> InlineKeyboardMarkup:
     )
 
 
+def is_admin(user_id: int | None) -> bool:
+    return user_id == ADMIN_ID
+
+
 @dp.message(Command("start"))
 async def cmd_start(message: Message) -> None:
     await message.answer(
@@ -67,7 +71,7 @@ async def cmd_ping(message: Message) -> None:
 
 @dp.message(Command("orders"))
 async def cmd_orders(message: Message) -> None:
-    if not message.from_user or message.from_user.id != ADMIN_ID:
+    if not message.from_user or not is_admin(message.from_user.id):
         await message.answer("Нет доступа.")
         return
 
@@ -84,7 +88,7 @@ async def cmd_orders(message: Message) -> None:
 
 @dp.message(Command("bans"))
 async def cmd_bans(message: Message) -> None:
-    if not message.from_user or message.from_user.id != ADMIN_ID:
+    if not message.from_user or not is_admin(message.from_user.id):
         await message.answer("Нет доступа.")
         return
 
@@ -100,7 +104,7 @@ async def cmd_bans(message: Message) -> None:
 
 @dp.message(Command("refund"))
 async def cmd_refund(message: Message) -> None:
-    if not message.from_user or message.from_user.id != ADMIN_ID:
+    if not message.from_user or not is_admin(message.from_user.id):
         await message.answer("Нет доступа.")
         return
 
@@ -121,7 +125,7 @@ async def cmd_refund(message: Message) -> None:
 
 @dp.callback_query(F.data.startswith("done:"))
 async def cb_done(callback: CallbackQuery) -> None:
-    if not callback.from_user or callback.from_user.id != ADMIN_ID:
+    if not callback.from_user or not is_admin(callback.from_user.id):
         await callback.answer("Только для админа", show_alert=True)
         return
 
@@ -137,7 +141,7 @@ async def cb_done(callback: CallbackQuery) -> None:
 
 @dp.callback_query(F.data.startswith("refund:"))
 async def cb_refund(callback: CallbackQuery) -> None:
-    if not callback.from_user or callback.from_user.id != ADMIN_ID:
+    if not callback.from_user or not is_admin(callback.from_user.id):
         await callback.answer("Только для админа", show_alert=True)
         return
 
@@ -153,7 +157,7 @@ async def cb_refund(callback: CallbackQuery) -> None:
 
 @dp.callback_query(F.data.startswith("ban:"))
 async def cb_ban(callback: CallbackQuery) -> None:
-    if not callback.from_user or callback.from_user.id != ADMIN_ID:
+    if not callback.from_user or not is_admin(callback.from_user.id):
         await callback.answer("Только для админа", show_alert=True)
         return
 
@@ -255,16 +259,12 @@ async def main() -> None:
     app.router.add_get("/health", handle_health)
     app.router.add_post("/api/donate-notify", handle_donate_notify)
 
-    bot: Bot | None = None
-    if BOT_TOKEN:
-        bot = Bot(token=BOT_TOKEN)
-        app["bot"] = bot
-        try:
-            await bot.delete_webhook(drop_pending_updates=False)
-        except Exception as exc:
-            log.warning("delete_webhook предупреждение: %s", exc)
-    else:
-        log.error("BOT_TOKEN не задан! HTTP-сервер поднят, но Telegram polling выключен.")
+    bot = Bot(token=BOT_TOKEN)
+    app["bot"] = bot
+    try:
+        await bot.delete_webhook(drop_pending_updates=False)
+    except Exception as exc:
+        log.warning("delete_webhook предупреждение: %s", exc)
 
     runner = web.AppRunner(app)
     await runner.setup()
@@ -273,15 +273,10 @@ async def main() -> None:
     log.info("HTTP сервер запущен на 0.0.0.0:%s", PORT)
 
     try:
-        if bot is not None:
-            await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
-        else:
-            while True:
-                await asyncio.sleep(3600)
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         await runner.cleanup()
-        if bot is not None:
-            await bot.session.close()
+        await bot.session.close()
 
 
 if __name__ == "__main__":
