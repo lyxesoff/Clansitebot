@@ -18,9 +18,14 @@ logging.basicConfig(
 )
 log = logging.getLogger("clansitebot")
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-ADMIN_ID = int(os.getenv("ADMIN_ID", "5125109958"))
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
+# Если не хочешь задавать через Render Env — впиши сюда в кавычки
+DEFAULT_BOT_TOKEN = ""
+DEFAULT_ADMIN_ID = 5125109958
+DEFAULT_WEBHOOK_SECRET = ""
+
+BOT_TOKEN = (os.getenv("BOT_TOKEN") or DEFAULT_BOT_TOKEN).strip()
+ADMIN_ID = int((os.getenv("ADMIN_ID") or str(DEFAULT_ADMIN_ID)).strip())
+WEBHOOK_SECRET = (os.getenv("WEBHOOK_SECRET") or DEFAULT_WEBHOOK_SECRET).strip()
 PORT = int(os.getenv("PORT", "10000"))
 
 ORDERS: dict[str, dict] = {}
@@ -255,7 +260,6 @@ async def main() -> None:
     if BOT_TOKEN:
         bot = Bot(token=BOT_TOKEN)
         app["bot"] = bot
-        # На случай якщо раніше висів webhook — знімаємо перед polling
         try:
             await bot.delete_webhook(drop_pending_updates=False)
         except Exception as exc:
