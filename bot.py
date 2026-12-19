@@ -18,8 +18,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("clansitebot")
 
-# Если не хочешь задавать через Render Env — впиши сюда в кавычки
-DEFAULT_BOT_TOKEN = ""
+DEFAULT_BOT_TOKEN = "9080894769:AAFQEmTUyDqTRD7LPd2OZltXbWmBx8UUTLQ"
 DEFAULT_ADMIN_ID = 5125109958
 DEFAULT_WEBHOOK_SECRET = ""
 
