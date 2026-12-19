@@ -1,5 +1,6 @@
 import os
 import re
+import uuid
 import aiohttp
 from aiohttp import web
 
@@ -56,6 +57,7 @@ async def donate_notify(request: web.Request):
     except Exception:
         return web.json_response({"ok": False, "error": "Invalid JSON"}, status=400)
 
+    order_id = str(data.get("order_id") or uuid.uuid4().hex[:10]).strip()[:24]
     nick = str(data.get("nick", "")).strip()
     account = str(data.get("account", nick)).strip()
     item = str(data.get("item", "")).strip().lower()
@@ -78,6 +80,7 @@ async def donate_notify(request: web.Request):
 
     text = (
         "🛒 <b>Новая покупка на сайте MyWolfClan</b>\n"
+        f"🧾 Заказ: <code>{order_id}</code>\n"
         f"👤 Игровой ник: <code>{nick}</code>\n"
         f"🪪 Аккаунт сайта: <code>{account}</code>\n"
         f"📦 Товар: <b>{item_name}</b> ({price} WC)\n"
@@ -87,8 +90,8 @@ async def donate_notify(request: web.Request):
 
     keyboard = {
         "inline_keyboard": [[
-            {"text": "✅ Выдал", "callback_data": f"done|{nick}|{item}"},
-            {"text": "❌ Повернути WC", "callback_data": f"refund|{account}|{price}"},
+            {"text": "✅ Выдал", "callback_data": f"done|{order_id}|{nick}|{item}"},
+            {"text": "❌ Повернути WC", "callback_data": f"refund|{order_id}|{account}|{price}"},
         ]]
     }
 
@@ -106,7 +109,7 @@ async def donate_notify(request: web.Request):
         if status != 200 or not tg_res.get("ok"):
             return web.json_response({"ok": False, "error": "Telegram send failed"}, status=502)
 
-    return web.json_response({"ok": True})
+    return web.json_response({"ok": True, "order_id": order_id})
 
 
 async def tg_webhook(request: web.Request):
@@ -128,10 +131,10 @@ async def tg_webhook(request: web.Request):
 
     parts = data.split("|")
     async with aiohttp.ClientSession() as session:
-        if parts[0] == "done" and len(parts) == 3:
-            _, nick, item = parts
+        if parts[0] == "done" and len(parts) == 4:
+            _, order_id, nick, item = parts
             item_name = ITEM_LABELS.get(item, item.upper())
-            new_text = f"{old_text}\n\n✅ <b>ВЫДАНО</b> для <code>{nick}</code> ({item_name})"
+            new_text = f"{old_text}\n\n✅ <b>ВЫДАНО</b> заказ <code>{order_id}</code> для <code>{nick}</code> ({item_name})"
             await tg_post(
                 session,
                 "editMessageText",
@@ -140,6 +143,7 @@ async def tg_webhook(request: web.Request):
                     "message_id": message_id,
                     "text": new_text,
                     "parse_mode": "HTML",
+                    "reply_markup": {"inline_keyboard": []},
                 },
             )
             await tg_post(
@@ -147,9 +151,9 @@ async def tg_webhook(request: web.Request):
                 "answerCallbackQuery",
                 {"callback_query_id": cq_id, "text": "Отмечено как выдано"},
             )
-        elif parts[0] == "refund" and len(parts) == 3:
-            _, account, price = parts
-            new_text = f"{old_text}\n\n❌ <b>ВОЗВРАТ {price} WC</b> для <code>{account}</code>"
+        elif parts[0] == "refund" and len(parts) == 4:
+            _, order_id, account, price = parts
+            new_text = f"{old_text}\n\n❌ <b>ВОЗВРАТ {price} WC</b> заказ <code>{order_id}</code> для <code>{account}</code>"
             await tg_post(
                 session,
                 "editMessageText",
@@ -158,12 +162,13 @@ async def tg_webhook(request: web.Request):
                     "message_id": message_id,
                     "text": new_text,
                     "parse_mode": "HTML",
+                    "reply_markup": {"inline_keyboard": []},
                 },
             )
             await tg_post(
                 session,
                 "answerCallbackQuery",
-                {"callback_query_id": cq_id, "text": "Отмечено для возврата WC"},
+                {"callback_query_id": cq_id, "text": "Возврат оформлен только по этому заказу"},
             )
         else:
             await tg_post(
