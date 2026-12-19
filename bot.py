@@ -1,4 +1,4 @@
-import json
+import asyncio
 import os
 import uuid
 from aiohttp import web
@@ -18,6 +18,7 @@ bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
 ORDERS: dict[str, dict] = {}
+BANNED_USERS: set[str] = set()
 
 
 def order_keyboard(order_id: str) -> InlineKeyboardMarkup:
@@ -26,7 +27,10 @@ def order_keyboard(order_id: str) -> InlineKeyboardMarkup:
             [
                 InlineKeyboardButton(text="✅ Выдано", callback_data=f"done:{order_id}"),
                 InlineKeyboardButton(text="↩️ Возврат WC", callback_data=f"refund:{order_id}"),
-            ]
+            ],
+            [
+                InlineKeyboardButton(text="🔨 Бан", callback_data=f"ban:{order_id}"),
+            ],
         ]
     )
 
@@ -38,6 +42,7 @@ async def cmd_start(message: Message) -> None:
         "Команды:\n"
         "• /ping — проверка статуса\n"
         "• /orders — последние заявки\n"
+        "• /bans — список банов\n"
         "• /refund &lt;order_id&gt; — отметить возврат",
         parse_mode="HTML",
     )
@@ -65,6 +70,22 @@ async def cmd_orders(message: Message) -> None:
             f"{data.get('item')} ({data.get('price')} WC) — <b>{data.get('status')}</b>"
         )
     await message.answer("\n".join(lines), parse_mode="HTML")
+
+
+@dp.message(Command("bans"))
+async def cmd_bans(message: Message) -> None:
+    if message.from_user and message.from_user.id != ADMIN_ID:
+        await message.answer("Недостаточно прав.")
+        return
+
+    if not BANNED_USERS:
+        await message.answer("Бан-лист пуст.")
+        return
+
+    await message.answer(
+        "🚫 Забаненные:\n" + "\n".join(f"• <code>{u}</code>" for u in sorted(BANNED_USERS)),
+        parse_mode="HTML",
+    )
 
 
 @dp.message(Command("refund"))
@@ -103,7 +124,10 @@ async def cb_done(callback: CallbackQuery) -> None:
         order["status"] = "delivered"
 
     await callback.message.edit_reply_markup(reply_markup=None)
-    await callback.message.reply_text(f"✅ Заказ <code>{order_id}</code> отмечен как выданный.", parse_mode="HTML")
+    await callback.message.reply_text(
+        f"✅ Заказ <code>{order_id}</code> отмечен как выданный.",
+        parse_mode="HTML",
+    )
     await callback.answer("Готово")
 
 
@@ -119,8 +143,32 @@ async def cb_refund(callback: CallbackQuery) -> None:
         order["status"] = "refunded"
 
     await callback.message.edit_reply_markup(reply_markup=None)
-    await callback.message.reply_text(f"↩️ Возврат WC по заказу <code>{order_id}</code> подтверждён.", parse_mode="HTML")
+    await callback.message.reply_text(
+        f"↩️ Возврат WC по заказу <code>{order_id}</code> подтверждён.",
+        parse_mode="HTML",
+    )
     await callback.answer("Возврат оформлен")
+
+
+@dp.callback_query(F.data.startswith("ban:"))
+async def cb_ban(callback: CallbackQuery) -> None:
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("Только для админа", show_alert=True)
+        return
+
+    order_id = callback.data.split(":", 1)[1]
+    order = ORDERS.get(order_id)
+    target = (order or {}).get("account") or (order or {}).get("nick") or "unknown"
+    BANNED_USERS.add(str(target).lower())
+    if order:
+        order["status"] = "banned"
+
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.message.reply_text(
+        f"🔨 Аккаунт <code>{target}</code> забанен по заказу <code>{order_id}</code>.",
+        parse_mode="HTML",
+    )
+    await callback.answer("Забанен")
 
 
 async def handle_health(request: web.Request) -> web.Response:
@@ -162,7 +210,7 @@ async def handle_donate_notify(request: web.Request) -> web.Response:
         f"• Ник MC: <code>{nick}</code>\n"
         f"• Товар: <b>{item}</b>\n"
         f"• Цена: <b>{price} WC</b>\n"
-        f"• Замена привилегии: <b>{'да' if replace else 'нет'}</b>"
+        f"• Замена: <b>{'да' if replace else 'нет'}</b>"
     )
 
     try:
@@ -215,6 +263,4 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    import asyncio
-
     asyncio.run(main())
